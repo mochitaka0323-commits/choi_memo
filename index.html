@@ -1,0 +1,179 @@
+<!-- ... existing code ... -->
+            <!-- 画面切替タブ -->
+            <div class="pointer-events-auto order-2 sm:order-3 bg-white/85 backdrop-blur-md shadow-lg rounded-2xl p-1 flex items-center gap-1 border border-white/50">
+                <button id="tab-home" onclick="switchView('home')" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-1.5 transition bg-indigo-600 text-white shadow">
+                    <i class="fa-solid fa-earth-asia"></i>
+                    <span>広場</span>
+                </button>
+                <button id="tab-list" onclick="switchView('list')" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-1.5 transition text-slate-600 hover:bg-slate-100">
+                    <i class="fa-solid fa-book-open"></i>
+                    <span>メモ一覧</span>
+                    <span id="memo-count-badge" class="bg-slate-200 text-slate-700 text-[10px] px-1.5 py-0.5 rounded-full">0</span>
+                </button>
+                <button onclick="openApiKeyModal()" title="Gemini APIキー設定" class="w-9 h-9 rounded-xl text-slate-600 hover:bg-slate-100 flex items-center justify-center transition cursor-pointer">
+                    <i class="fa-solid fa-key text-xs"></i>
+                </button>
+            </div>
+        </header>
+<!-- ... existing code ... -->
+        <!-- カスタムトースト通知 -->
+        <div id="toast-box" class="fixed top-20 left-1/2 -translate-x-1/2 z-50 pointer-events-none opacity-0 transition-opacity duration-300">
+            <div id="toast-msg" class="bg-slate-900/90 text-white text-xs font-bold px-4 py-2.5 rounded-full shadow-lg"></div>
+        </div>
+
+        <!-- モーダル3：Gemini APIキー設定（GitHub Pages等の外部公開用） -->
+        <div id="modal-apikey" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+            <div class="bg-white w-full max-w-md rounded-3xl shadow-2xl overflow-hidden border border-slate-100 animate-[popIn_0.25s_ease-out]">
+                <div class="bg-gradient-to-r from-slate-800 to-indigo-900 px-6 py-4 flex justify-between items-center text-white">
+                    <div class="flex items-center gap-2 font-black text-base">
+                        <i class="fa-solid fa-key text-amber-300"></i>
+                        <span>Gemini APIキー設定</span>
+                    </div>
+                    <button onclick="closeApiKeyModal()" class="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center transition">
+                        <i class="fa-solid fa-xmark"></i>
+                    </button>
+                </div>
+                <div class="p-6 space-y-4">
+                    <p class="text-xs text-slate-600 leading-relaxed">
+                        GitHub Pagesなどの外部ブラウザからAIキャラ・画像生成を使う場合は、Google AI Studioで発行したGemini APIキーを設定してください（お使いの端末のブラウザ内にのみ保存されます）。
+                    </p>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-500 mb-1">APIキー（AIza...）</label>
+                        <input type="password" id="apikey-input" placeholder="AIzaSy..." class="w-full px-4 py-3 rounded-2xl bg-slate-100 border-2 border-transparent focus:border-indigo-500 focus:bg-white outline-none text-sm font-mono text-slate-800 transition">
+                    </div>
+                    <div class="flex gap-2 pt-2">
+                        <button type="button" onclick="clearSavedApiKey()" class="px-4 py-3 rounded-2xl text-xs font-bold text-rose-600 bg-rose-50 hover:bg-rose-100 transition cursor-pointer">
+                            削除
+                        </button>
+                        <button type="button" onclick="saveApiKeyFromModal()" class="flex-1 py-3 rounded-2xl text-xs font-black text-white bg-indigo-600 hover:bg-indigo-700 shadow transition cursor-pointer">
+                            保存する
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <script>
+// ... existing code ...
+        // =========================================================================
+        // 状態管理＆定数定義
+        // =========================================================================
+        const STORAGE_KEY = 'memoverse_memos_v1';
+        const API_KEY_STORAGE = 'choi_memo_world_gemini_key_v1';
+        let memos = [];
+
+        function getGeminiApiKey() {
+            try {
+                const saved = localStorage.getItem(API_KEY_STORAGE);
+                if (saved && saved.trim()) return saved.trim();
+            } catch (e) {}
+            return "";
+        }
+
+        function openApiKeyModal() {
+            document.getElementById('apikey-input').value = getGeminiApiKey();
+            document.getElementById('modal-apikey').classList.remove('hidden');
+        }
+
+        function closeApiKeyModal() {
+            document.getElementById('modal-apikey').classList.add('hidden');
+        }
+
+        function saveApiKeyFromModal() {
+            const val = document.getElementById('apikey-input').value.trim();
+            try {
+                if (val) {
+                    localStorage.setItem(API_KEY_STORAGE, val);
+                    showToast('APIキーを保存しました！画像生成が使えるようになります');
+                } else {
+                    localStorage.removeItem(API_KEY_STORAGE);
+                    showToast('APIキーを空にしました');
+                }
+            } catch (e) {
+                showToast('保存に失敗しました');
+            }
+            closeApiKeyModal();
+        }
+
+        function clearSavedApiKey() {
+            try {
+                localStorage.removeItem(API_KEY_STORAGE);
+            } catch (e) {}
+            document.getElementById('apikey-input').value = '';
+            showToast('保存済みのAPIキーを削除しました');
+        }
+// ... existing code ...
+        async function generateCharacterImageOnly(title, body, chosenWorld, fallbackEmoji = '✨') {
+            const apiKey = getGeminiApiKey();
+            if (!apiKey) {
+                throw new Error('APIキーが未設定です。右上の鍵アイコンからGemini APIキーを設定してください。');
+            }
+            const safeBody = body || '（本文なし・タイトルのみから自由に想像）';
+            const imageUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-image:generateContent?key=${encodeURIComponent(apiKey)}`;
+            const imagePrompt = `Full body character design inspired by memo "${title}" (${safeBody}). Art Style: ${chosenWorld.artPrompt}`;
+
+            const imgRes = await fetchWithBackoff(imageUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    contents: [{ parts: [{ text: imagePrompt }] }],
+                    generationConfig: { responseModalities: ["IMAGE"] }
+                })
+            });
+
+            const imgData = await imgRes.json();
+            const inlinePart = imgData?.candidates?.[0]?.content?.parts?.find(p => p.inlineData);
+            if (!inlinePart || !inlinePart.inlineData?.data) {
+                throw new Error('Image generation unavailable');
+            }
+            const mime = inlinePart.inlineData.mimeType || 'image/png';
+            const rawDataUrl = `data:${mime};base64,${inlinePart.inlineData.data}`;
+            return await removeWhiteBackground(rawDataUrl);
+        }
+
+        async function generateCharacterFromMemo(title, body) {
+            const apiKey = getGeminiApiKey();
+            const safeBody = body || '（本文なし・タイトルのみから自由に想像）';
+            let chosenWorld = inferWorldStyleFromContent(title, body);
+
+            let charProfile = {
+                name: title.slice(0, 10) + 'ちゃん',
+                catchphrase: `「${title}、バッチリ任せて！」`,
+                chatter: [`${title}っていいよね〜`, '今日もいい天気だ！', 'おっ、誰か来たぞ？'],
+                emoji: '🌟',
+                worldId: chosenWorld.id,
+                worldLabel: chosenWorld.label,
+                bgGradient: chosenWorld.bgGradient,
+                imageUrl: '',
+                isTempEmoji: false
+            };
+
+            let visualDesc = `a character directly representing "${title}" (${safeBody})`;
+
+            if (!apiKey) {
+                charProfile.imageUrl = createEmojiPlaceholderSVG(charProfile.emoji, chosenWorld.id);
+                charProfile.isTempEmoji = true;
+                return charProfile;
+            }
+
+            try {
+                // 1. テキストLLMでメモの内容（タイトル・本文）に最もふさわしい世界観・キャラ像・外見を決定
+                const textUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${encodeURIComponent(apiKey)}`;
+// ... existing code ...
+                // 2. 画像生成LLM (gemini-3.1-flash-image) でメモ内容＆選択された世界観に沿った全身イラストを生成
+                const imageUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-image:generateContent?key=${encodeURIComponent(apiKey)}`;
+                const imagePrompt = `Full body character design directly fitting the memo "${title}" (${safeBody}): ${visualDesc}. Art Style: ${chosenWorld.artPrompt}`;
+// ... existing code ...
+            } catch (err) {
+                // クレジット不足・通信エラー時は仮の絵文字キャラとして生成し、後から再生成できるようにする
+                charProfile.imageUrl = createEmojiPlaceholderSVG(charProfile.emoji, chosenWorld.id);
+                charProfile.isTempEmoji = true;
+            }
+
+            return charProfile;
+        }
+// ... existing code ...
+            } catch (err) {
+                showToast(err?.message || '画像生成できませんでした（APIキーやクレジット残高をご確認ください）');
+            } finally {
+// ... existing code ...
